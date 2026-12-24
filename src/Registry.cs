@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using MelonLoader;
+using SyncLib.Crafting;
 using UnityEngine;
 using Il2Cpp;
 using Il2CppAlta;
@@ -45,6 +46,25 @@ namespace SyncLib.Items
         static readonly Dictionary<long, Item> Made = new Dictionary<long, Item>();
         static readonly List<KeyValuePair<uint, Item>> ItemsAdded = new List<KeyValuePair<uint, Item>>();
 
+        sealed class Past
+        {
+            internal string Key;
+            internal NetworkPrefab Prefab;
+            internal int Hash;
+            internal Item Item;
+            internal WorkshopItem Shown;
+        }
+
+        static readonly List<Past> History = new List<Past>();
+
+        internal static bool Registering { get { return inRegistryProcess; } }
+
+        internal static bool IsRegistered(NetworkPrefab p)
+        {
+            NetworkPrefab now;
+            return p != null && RegisteredCustomPrefabs.TryGetValue((int)p.Hash, out now) && Plat.Same(now, p);
+        }
+
         internal static void RegisterAll(HashRegistryFile reg, string json, bool chunked)
         {
             if (inRegistryProcess) return;
@@ -57,6 +77,7 @@ namespace SyncLib.Items
             HashedGeneralValue<Item>.CheckItems();
             Game.ForgetDonors();
             Joints();
+            if (reg.CraftingProtocolVersion == 1) Bench.Prepare();
             int before = 0;
             inRegistryProcess = true;
             try
@@ -67,6 +88,12 @@ namespace SyncLib.Items
                     foreach (Delegate d in handlers.GetInvocationList())
                     {
                         before = RegisteredCustomPrefabs.Count;
+                        string absent = Absent(d);
+                        if (absent != null)
+                        {
+                            Core.Log(absent + " is not on this server; it registers on the first server that has it");
+                            continue;
+                        }
                         try
                         {
                             ((Action)d)();
@@ -77,6 +104,8 @@ namespace SyncLib.Items
                         }
                     }
                 }
+                Again();
+                WorkbenchRecipeRegistry.Again();
             }
             finally
             {
@@ -93,6 +122,102 @@ namespace SyncLib.Items
                     catch (Exception e) { Core.Error("[FROM: '" + Who(d) + "'] OnItemsFinishedRegistering threw: " + e); }
                 }
             }
+        }
+
+        static string Absent(Delegate d)
+        {
+            MethodInfo m = d.Method;
+            if (m == null || m.DeclaringType == null) return null;
+            foreach (MelonMod mod in MelonMod.RegisteredMelons)
+            {
+                if (mod.MelonAssembly == null || mod.MelonAssembly.Assembly != m.DeclaringType.Assembly) continue;
+                string id = mod.Info.Name + ".", tail = " (" + mod.Info.Name + ")";
+                foreach (ModHashRegistry r in ServerRegistry.Mods)
+                {
+                    if (r.ModId.StartsWith(id, StringComparison.Ordinal)) return null;
+                    foreach (string key in r.ItemHashes.Keys) if (key.EndsWith(tail, StringComparison.Ordinal)) return null;
+                }
+                return History.Exists(x => x.Key.EndsWith(tail, StringComparison.Ordinal)) || UsesOtherNames(mod) ? null : mod.Info.Name;
+            }
+            return null;
+        }
+
+        static readonly Dictionary<string, bool> OtherNames = new Dictionary<string, bool>();
+
+        static bool UsesOtherNames(MelonMod mod)
+        {
+            string file = mod.MelonAssembly.Location;
+            if (string.IsNullOrEmpty(file)) return true;
+            bool found;
+            if (OtherNames.TryGetValue(file, out found)) return found;
+            try
+            {
+                using (Mono.Cecil.ModuleDefinition module = Mono.Cecil.ModuleDefinition.ReadModule(file))
+                {
+                    foreach (Mono.Cecil.MemberReference r in module.GetMemberReferences())
+                    {
+                        Mono.Cecil.MethodReference call = r as Mono.Cecil.MethodReference;
+                        if (call == null || call.Name != "RegisterCustomPrefab" || call.DeclaringType.FullName != typeof(NetworkPrefabRegistry).FullName) continue;
+                        if (call.Parameters[0].ParameterType.FullName == "System.String") found = true;
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                found = true;
+                Core.Warn("could not read " + mod.Info.Name + "'s file: " + e.Message);
+            }
+            OtherNames[file] = found;
+            return found;
+        }
+
+        static void Remember(string key, NetworkPrefab np, int hash)
+        {
+            History.RemoveAll(x => x.Key == key);
+            Past p = new Past();
+            p.Key = key;
+            p.Prefab = np;
+            p.Hash = hash;
+            History.Add(p);
+        }
+
+        static void Again()
+        {
+            int back = 0, moved = 0;
+            History.RemoveAll(x => x.Prefab == null);
+            foreach (Past p in History)
+            {
+                int hash;
+                if (ServerRegistry.Owner(p.Key, out hash) == null || hash <= 0 || hash > 65535) continue;
+                if (RegisteredCustomPrefabs.ContainsKey(hash)) continue;
+                NetworkPrefab taken = Plat.MapGet((uint)hash);
+                if (taken != null && !Plat.Same(taken, p.Prefab))
+                {
+                    Core.Error("Number " + hash + " for '" + p.Key + "' is already the game prefab '" + taken.name + "' here.");
+                    continue;
+                }
+                if (p.Hash != hash) moved++;
+                Game.SetPrefabHash(p.Prefab, hash);
+                p.Hash = hash;
+                Plat.MapAdd((uint)hash, p.Prefab);
+                RegisteredCustomPrefabs[hash] = p.Prefab;
+                back++;
+                if (p.Item == null) continue;
+                Item there = Plat.ItemGet((uint)hash);
+                if (there != null && !Plat.Same(there, p.Item))
+                {
+                    Core.Error("item number " + hash + " for '" + p.Key + "' is already the game item '" + there.name + "'");
+                    continue;
+                }
+                Game.BindItem(p.Item, p.Prefab, hash);
+                if (there == null)
+                {
+                    Plat.ItemAdd((uint)hash, p.Item);
+                    ItemsAdded.Add(new KeyValuePair<uint, Item>((uint)hash, p.Item));
+                }
+                if (p.Shown != null) RegisteredCustomItems[p.Item] = p.Shown;
+            }
+            if (back > 0) Core.Log("put " + back + " prefab(s) back for mods that register once per game start" + (moved > 0 ? " (" + moved + " with another number than last time)" : ""));
         }
 
         internal static List<int> Present()
@@ -146,6 +271,18 @@ namespace SyncLib.Items
         internal static void UnregisterAll()
         {
             int n = RegisteredCustomPrefabs.Count;
+            WorkbenchRecipeRegistry.Clear();
+            foreach (Past p in History)
+            {
+                if (p.Prefab == null || !RegisteredCustomPrefabs.ContainsKey(p.Hash)) continue;
+                Item item = Plat.ItemGet((uint)p.Hash);
+                Pickup pickup = item == null ? null : Plat.Get<Pickup>(p.Prefab);
+                if (pickup == null || !Plat.Same(pickup.Item, item)) continue;
+                p.Item = item;
+                WorkshopItem shown;
+                p.Shown = RegisteredCustomItems.TryGetValue(item, out shown) ? shown : null;
+                Plat.ItemRemove((uint)p.Hash, item);
+            }
             foreach (KeyValuePair<int, NetworkPrefab> kv in RegisteredCustomPrefabs) Plat.MapRemove((uint)kv.Key, kv.Value);
             foreach (KeyValuePair<uint, Item> kv in ItemsAdded) Plat.ItemRemove(kv.Key, kv.Value);
             RegisteredCustomPrefabs.Clear();
@@ -267,6 +404,7 @@ namespace SyncLib.Items
             }
             Plat.MapAdd((uint)hash, np);
             RegisteredCustomPrefabs[hash] = np;
+            Remember(key, np, hash);
             Core.Log("Successfully registered " + prefab.name + " as a NetworkPrefab with HashId of '" + hash + "'!");
             return np;
         }

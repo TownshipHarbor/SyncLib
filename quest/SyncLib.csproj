@@ -21,7 +21,7 @@
   <ItemGroup>
     <Compile Include="..\src\**\*.cs" />
     <EmbeddedResource Include="$(AssetsTools)" LogicalName="SyncLib.AssetsTools.NET.dll" />
-    <Reference Include="$(LemonNet8)\MelonLoader.dll;$(LemonNet8)\0Harmony.dll;$(LemonNet8)\Il2CppInterop.Runtime.dll;$(LemonNet8)\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(LemonNet8)\MelonLoader.dll;$(LemonNet8)\0Harmony.dll;$(LemonNet8)\Mono.Cecil.dll;$(LemonNet8)\Il2CppInterop.Runtime.dll;$(LemonNet8)\Il2CppInterop.Common.dll" Private="false" />
     <Reference Include="$(LemonProxies)\*.dll" Private="false" />
     <Reference Include="$(AssetsTools)" Private="false" />
   </ItemGroup>

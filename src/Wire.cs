@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
+using SyncLib.Crafting;
 using SyncLib.Items;
 using Il2CppAlta.Networking;
 using GameStream = Il2CppAlta.Serialization.Stream;
@@ -108,6 +109,8 @@ namespace SyncLib
                     _settling = false;
                     List<int> have = NetworkPrefabRegistry.Present();
                     if (NetworkPrefabRegistry.MissingMods.Count > 0) Core.Warn("this headset lacks the Quest side of: " + string.Join(", ", NetworkPrefabRegistry.MissingMods.ToArray()) + "; their items stay hidden");
+                    List<string> recipes = WorkbenchRecipeRegistry.Missing(NetworkPrefabRegistry.ServerRegistry);
+                    if (recipes.Count > 0) Core.Warn("this server only lets in players who have these workbench recipes, and this headset lacks them: " + string.Join(", ", recipes.ToArray()) + "; get the matching mods or it will disconnect you");
                     if (_chunked && !_reported) Report(have);
                 }
             }
@@ -161,11 +164,12 @@ namespace SyncLib
             HashRegistryFile reg = NetworkPrefabRegistry.ServerRegistry;
             bool crafting = reg != null && reg.CraftingProtocolVersion == 1;
             hashes.Sort();
-            string json = HashRegistryFile.Report(hashes, crafting, null);
+            Dictionary<uint, string> recipes = crafting ? WorkbenchRecipeRegistry.Report() : null;
+            string json = HashRegistryFile.Report(hashes, crafting, recipes);
             foreach (string e in Chunks.Encode(Chunks.Report, json, Chunks.NewTransfer())) _outbox.Enqueue(e);
             _reported = true;
             _tries = 0;
-            Core.Log("telling the server this headset can show " + hashes.Count + " custom prefab(s)" + (crafting ? " (crafting report, no Quest recipes)" : ""));
+            Core.Log("telling the server this headset can show " + hashes.Count + " custom prefab(s)" + (crafting ? " and " + recipes.Count + " workbench recipe(s)" : ""));
         }
 
         static void Flush()

@@ -6,14 +6,14 @@ using SyncLib.Items;
 using Il2Cpp;
 using Il2CppAlta.Networking;
 
-[assembly: MelonInfo(typeof(SyncLib.SyncLib), "SyncLib", SyncLib.Core.Version, "MrDuckTheFifth, ported by Shadow")]
+[assembly: MelonInfo(typeof(SyncLib.SyncLib), "SyncLib", SyncLib.Core.Version, "MrDuckTheFifth and caleb, ported by Shadow")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 
 namespace SyncLib
 {
     internal static class Core
     {
-        internal const string Version = "0.1.0";
+        internal const string Version = "0.2.0";
         internal static MelonLogger.Instance Logger;
 
         internal static void Log(string m) { if (Logger != null) Logger.Msg(m); }
