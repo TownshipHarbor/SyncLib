@@ -62,6 +62,7 @@ Differences from PC:
 5. Materials using the built-in Standard or Legacy shaders draw black on Quest, so SyncLib switches them to the game's `Township Tale/Cheap/SimpleStandard`, keeping colour and main texture.
 6. Components passed in `AdditionalComponents` get their `[GetComponent]` fields filled only for game types SyncLib knows. Fill your own.
 7. `SyncLib.Crafting.WorkbenchRecipeRegistry.Register` takes the same recipe as on PC. Call it in the `RegisterPrefabs` handler, after the prefab the recipe makes.
+8. If your mod adds classes that extend game classes, SyncLib prepares those game classes before your mod starts, so `ClassInjector.RegisterTypeInIl2Cpp` works in `OnInitializeMelon`.
 
 `NetworkPrefabRegistry.ServerRegistry`, `ServerJson` and `MissingMods` show what the server sent and what this headset lacks.
 

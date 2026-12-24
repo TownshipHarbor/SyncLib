@@ -8,6 +8,7 @@ using Il2CppAlta.Networking;
 
 [assembly: MelonInfo(typeof(SyncLib.SyncLib), "SyncLib", SyncLib.Core.Version, "MrDuckTheFifth and caleb, ported by Shadow")]
 [assembly: MelonGame("Alta", "Att_Quest")]
+[assembly: MelonPriority(-1000)]
 
 namespace SyncLib
 {
@@ -35,6 +36,7 @@ namespace SyncLib
             try
             {
                 Embedded.Hook();
+                BaseClasses.Prepare();
                 Wire.Prepare();
                 MethodInfo target = AccessTools.Method(typeof(JoinServerPipeline), "ConnectionApprovedByServer");
                 if (target == null) throw new MissingMethodException("JoinServerPipeline.ConnectionApprovedByServer");
